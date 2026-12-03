@@ -4,39 +4,34 @@
 #include <DallasTemperature.h>
 #include "time.h"
 
-// =========================================================================
-// SCELTA MODALITÀ WI-FI:
-// - Attiva (#define)   -> Si collega al Wi-Fi esistente + scarica ora NTP
-// - Commentata (//)    -> Crea rete Wi-Fi autonoma (Access Point)
-// =========================================================================
+// Scelta modalità: attiva (#define) per Wi-Fi + NTP, commentata (//) per Access Point
 #define MODALITA_CLIENT
 
-// --- CREDENZIALI MODALITÀ 1: CLIENT (collegamento a router/hotspot) ---
-const char* ssid_client = "Name"; // <-- Inserisci qui il nome del tuo Wi-Fi
-const char* pass_client = "Pass"; // <-- Inserisci qui la password
-
-// --- CREDENZIALI MODALITÀ 2: ACCESS POINT (rete creata dall'ESP32) ---
+// --- CREDENZIALI WI-FI ---
+const char* ssid_client = "motog24_9712"; // Nome hotspot/router
+const char* pass_client = "Wotan257";         // <-- Inserisci qui la password
 const char* ssid_ap = "Stazione_Termica_ESP32";
 const char* pass_ap = "Password123";
 
-// --- CONFIGURAZIONE ORARIO NTP (Fuso orario Italia) ---
+// --- CONFIGURAZIONE NTP (Fuso orario Italia) ---
 const char* ntpServer = "pool.ntp.org";
 const char* timeZone = "CET-1CEST,M3.5.0,M10.5.0/3";
 
-// --- CONFIGURAZIONE PIN HARDWARE (ESP32-C3) ---
-#define ONE_WIRE_BUS 21      // Pin TX sulla scheda -> Dati sensore DS18B20
-#define LED_ERRORE_PIN 1     // Pin 1 sulla scheda -> LED di controllo (acceso se NON connesso)
+// --- CONFIGURAZIONE HARDWARE ESP32-C3 ---
+#define ONE_WIRE_BUS 21      // Pin TX -> Sensore DS18B20
+#define LED_ERRORE_PIN 1     // Pin 1 -> LED di controllo (ACCESO se NON connesso)
 
 OneWire oneWire(ONE_WIRE_BUS);
 DallasTemperature sensors(&oneWire);
 WebServer server(80);
 
-// Variabili globali per lettura sensore non bloccante
+// Variabili per lettura sensore asincrona (non bloccante) e stato Wi-Fi
 float ultimaTemperatura = DEVICE_DISCONNECTED_C;
 unsigned long ultimoAggiornamentoSensore = 0;
 const unsigned long intervalloLettura = 1000;
+bool eraConnesso = false;
 
-// Funzione per ottenere data e ora dall'orologio interno dell'ESP32
+// Restituisce data e ora sincronizzate via NTP
 String ottieniDataOra() {
   struct tm timeinfo;
   if (!getLocalTime(&timeinfo)) {
@@ -47,7 +42,7 @@ String ottieniDataOra() {
   return String(buffer);
 }
 
-// Funzione che invia i dati in formato JSON (risposta istantanea)
+// Endpoint /dati: invia temperatura e ora in formato JSON al browser
 void inviaDati() {
   String tempStr = (ultimaTemperatura == DEVICE_DISCONNECTED_C) 
                    ? "Errore sensore!" 
@@ -63,7 +58,7 @@ void inviaDati() {
   server.send(200, "application/json", json);
 }
 
-// Pagina HTML salvata in memoria Flash (PROGMEM) per non sprecare RAM
+// Pagina HTML salvata in memoria Flash (PROGMEM) per risparmiare RAM
 const char paginaHTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
 <html lang="it">
@@ -90,14 +85,27 @@ const char paginaHTML[] PROGMEM = R"rawliteral(
   </div>
 
   <script>
+    // Richiede i dati JSON ogni secondo; AbortController rileva la perdita di rete entro 1.5s
     function aggiornaDati() {
-      fetch('/dati')
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 1500);
+
+      fetch('/dati', { signal: controller.signal })
         .then(response => response.json())
         .then(data => {
+          clearTimeout(timeoutId);
           document.getElementById('temperatura').textContent = data.temp;
           document.getElementById('orario').textContent = data.ora;
+          document.getElementById('rete').textContent = '%RETE%';
+          document.getElementById('rete').style.color = 'green';
         })
-        .catch(err => console.error('Errore connessione:', err));
+        .catch(err => {
+          // Segnala visivamente sul browser che la connessione con l'ESP32 è caduta
+          document.getElementById('temperatura').textContent = '--.- °C';
+          document.getElementById('orario').textContent = 'Connessione persa';
+          document.getElementById('rete').textContent = 'Disconnesso (Offline)';
+          document.getElementById('rete').style.color = 'red';
+        });
     }
     setInterval(aggiornaDati, 1000);
     aggiornaDati();
@@ -106,7 +114,7 @@ const char paginaHTML[] PROGMEM = R"rawliteral(
 </html>
 )rawliteral";
 
-// Funzione che serve la pagina web principale
+// Serve la pagina web principale sostituendo lo stato rete
 void mostraPaginaWeb() {
   String html = FPSTR(paginaHTML);
   #ifdef MODALITA_CLIENT
@@ -120,13 +128,12 @@ void mostraPaginaWeb() {
 void setup() {
   Serial.begin(115200);
   
-  // Configurazione LED di controllo su Pin 1: parte ACCESO finché non c'è connessione
+  // LED di controllo su Pin 1: parte ACCESO finché il Wi-Fi non si connette
   pinMode(LED_ERRORE_PIN, OUTPUT);
   digitalWrite(LED_ERRORE_PIN, HIGH);
-  
   delay(1000);
 
-  // Inizializzazione sensore DS18B20 su TX (GPIO 21) in modalità non bloccante
+  // Avvia sensore DS18B20 in modalità non bloccante
   sensors.begin();
   sensors.setWaitForConversion(false);
   sensors.requestTemperatures();
@@ -147,22 +154,23 @@ void setup() {
     }
 
     if (WiFi.status() == WL_CONNECTED) {
-      digitalWrite(LED_ERRORE_PIN, LOW); // Connesso -> spegne il LED di errore
-      Serial.println("\nWi-Fi connesso!");
+      digitalWrite(LED_ERRORE_PIN, LOW);
+      eraConnesso = true;
+      Serial.println("\n[OK] Wi-Fi connesso!");
       Serial.print("Apri nel browser: http://");
       Serial.println(WiFi.localIP());
 
       configTzTime(timeZone, ntpServer);
       Serial.println("Sincronizzazione ora NTP avviata...");
     } else {
-      digitalWrite(LED_ERRORE_PIN, HIGH); // Errore -> mantiene il LED acceso
-      Serial.println("\nErrore connessione Wi-Fi! LED di segnalazione attivo.");
+      digitalWrite(LED_ERRORE_PIN, HIGH);
+      eraConnesso = false;
+      Serial.println("\n[AVVISO] Connessione Wi-Fi non ancora riuscita! LED ACCESO.");
     }
-
   #else
     WiFi.mode(WIFI_AP);
     WiFi.softAP(ssid_ap, pass_ap);
-    digitalWrite(LED_ERRORE_PIN, LOW); // Access Point attivo -> LED spento
+    digitalWrite(LED_ERRORE_PIN, LOW);
     Serial.println("Access Point avviato!");
     Serial.print("Collegati alla rete: ");
     Serial.println(ssid_ap);
@@ -170,7 +178,6 @@ void setup() {
     Serial.println(WiFi.softAPIP());
   #endif
 
-  // Configurazione rotte del Web Server
   server.on("/", mostraPaginaWeb);
   server.on("/dati", inviaDati);
   server.begin();
@@ -178,24 +185,37 @@ void setup() {
 }
 
 void loop() {
-  // Gestisce le richieste HTTP dei client
   server.handleClient();
 
-  // Monitoraggio continuo stato Wi-Fi per il LED su Pin 1
+  // Controllo continuo Wi-Fi: gestisce LED, messaggi seriali e avvio NTP
   #ifdef MODALITA_CLIENT
-    if (WiFi.status() != WL_CONNECTED) {
-      digitalWrite(LED_ERRORE_PIN, HIGH); // NON connesso -> LED ACCESO
+    bool connessoOra = (WiFi.status() == WL_CONNECTED);
+
+    if (!connessoOra) {
+      digitalWrite(LED_ERRORE_PIN, HIGH);
+      if (eraConnesso) {
+        Serial.println("[AVVISO] Connessione Wi-Fi persa! LED di segnalazione ACCESO.");
+        eraConnesso = false;
+      }
     } else {
-      digitalWrite(LED_ERRORE_PIN, LOW);  // Connesso -> LED SPENTO
+      digitalWrite(LED_ERRORE_PIN, LOW);
+      if (!eraConnesso) {
+        Serial.print("[OK] Connessione Wi-Fi attiva! IP: http://");
+        Serial.println(WiFi.localIP());
+        configTzTime(timeZone, ntpServer);
+        Serial.println("Sincronizzazione ora NTP avviata...");
+        eraConnesso = true;
+      }
     }
   #else
     digitalWrite(LED_ERRORE_PIN, LOW);
   #endif
 
-  // Lettura periodica della temperatura (ogni 1000 ms) senza bloccare il codice
+  // Lettura temperatura ogni 1000 ms senza bloccare il server
   if (millis() - ultimoAggiornamentoSensore >= intervalloLettura) {
     ultimoAggiornamentoSensore = millis();
     ultimaTemperatura = sensors.getTempCByIndex(0);
-    sensors.requestTemperatures(); // Prepara la lettura per il secondo successivo
+    sensors.requestTemperatures();
   }
 }
+
