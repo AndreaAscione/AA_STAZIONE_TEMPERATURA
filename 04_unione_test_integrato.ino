@@ -24,7 +24,7 @@ const char* timezone =
 // CONFIGURAZIONE SENSORE
 // -------------------------
 
-#define ONE_WIRE_BUS 15
+#define ONE_WIRE_BUS 21
 
 OneWire oneWire(ONE_WIRE_BUS);
 DallasTemperature sensors(&oneWire);
