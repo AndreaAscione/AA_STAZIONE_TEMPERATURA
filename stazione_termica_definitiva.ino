@@ -9,7 +9,7 @@
 
 // --- CREDENZIALI WI-FI ---
 const char* ssid_client = "motog24_9712"; // Nome hotspot/router
-const char* pass_client = "Wotan257";         // <-- Inserisci qui la password
+const char* pass_client = "Password";         // <-- Inserisci qui la password
 const char* ssid_ap = "Stazione_Termica_ESP32";
 const char* pass_ap = "Password123";
 
