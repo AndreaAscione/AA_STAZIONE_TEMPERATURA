@@ -67,5 +67,3 @@ Il codice finale unisce tutti i moduli testati nelle fasi precedenti e aggiunge 
 ## Possibili Sviluppi Futuri
 
 * **Separazione modulare dell'interfaccia Web:** Spostare il codice HTML/CSS/JavaScript dalla stringa nel firmware C++ a un file dedicato (`index.html`) caricato nella memoria Flash tramite file system (es. **LittleFS**), migliorando la leggibilità e la manutenibilità del codice.
-* **Uscita locale su display:** Affiancare o sostituire l'interfaccia web con uno schermo OLED/LCD (es. via bus I2C) per la lettura diretta a bordo stazione.
-* **Salvataggio storico locale:** Memorizzare i dati CSV su file interno o scheda SD per l'esportazione differita.
