@@ -26,7 +26,7 @@ Segnalazione stato/errore: LED rosso con resistenza di limitazione collegato tra
 
 Schema Circuitale
 
-https://share.gemini.google/7VdRrw44grMy
+<img width="1408" height="768" alt="Gemini_Generated_Image_7905791b1d5ebf0e (1)" src="https://github.com/user-attachments/assets/d4739c3f-19ff-4466-bd0f-f1b303bd987b" />
 
 Librerie utilizzate
 
@@ -84,4 +84,4 @@ Diagnostica visiva: Integra la gestione degli errori di connessione o di lettura
 
 Possibili Sviluppi Futuri
 
-Separazione modulare dell'interfaccia Web: Spostare il codice HTML/CSS/JavaScript dalla stringa nel firmware C++ a un file dedicato (index.html) caricato nella memoria Flash tramite file system (es. LittleFS), migliorando la leggibilità e la manutenibilità del codice.<img width="1408" height="768" alt="Gemini_Generated_Image_7905791b1d5ebf0e (1)" src="https://github.com/user-attachments/assets/d4739c3f-19ff-4466-bd0f-f1b303bd987b" />
+Separazione modulare dell'interfaccia Web: Spostare il codice HTML/CSS/JavaScript dalla stringa nel firmware C++ a un file dedicato (index.html) caricato nella memoria Flash tramite file system (es. LittleFS), migliorando la leggibilità e la manutenibilità del codice.
